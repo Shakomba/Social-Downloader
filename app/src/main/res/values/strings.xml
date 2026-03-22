@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Socila Downloader</string>
+    <string name="url_hint">Paste Instagram, TikTok or Facebook link…</string>
+    <string name="btn_download">Download Video</string>
+    <string name="btn_detecting">Detecting…</string>
+    <string name="btn_downloading">Downloading…</string>
+    <string name="btn_saved">Saved to Downloads!</string>
+    <string name="recent_downloads">Recent Downloads</string>
+    <string name="no_downloads">No downloads yet</string>
+    <string name="cd_paste">Paste from clipboard</string>
+    <string name="cd_clear">Clear URL</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_thumbnail">Video thumbnail</string>
+</resources>

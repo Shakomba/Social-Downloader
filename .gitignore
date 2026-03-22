@@ -1,0 +1,53 @@
+# Gradle
+.gradle/
+.gradle
+build/
+gradle-app.setting
+!gradle-wrapper.jar
+.gradletasknamecache
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Local properties
+local.properties
+
+# Build outputs
+*.apk
+*.aab
+*.aar
+*.ap_
+*.dex
+*.so
+
+# Libraries
+libs/
+
+# Proguard
+proguard/
+mapping.txt
+seeds.txt
+usage.txt
+dump.txt
+
+# Android
+bin/
+gen/
+out/
+lint-baseline.xml
+
+# Misc
+*.log
+*.bak
+.classpath
+.project
+.settings/
+*.tmp

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Download arrow icon, centered in adaptive icon safe zone (72x72 centered at 54,54) -->
+    <!-- Arrow shaft -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,26 L58,26 L58,56 L50,56 Z" />
+    <!-- Arrow head -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,50 L54,72 L74,50 Z" />
+    <!-- Base line -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,78 L78,78 L78,84 L30,84 Z" />
+</vector>
