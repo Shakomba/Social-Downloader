@@ -16,6 +16,7 @@ gradle-app.setting
 *.swo
 *~
 .DS_Store
+.claude/
 
 # Local properties
 local.properties
