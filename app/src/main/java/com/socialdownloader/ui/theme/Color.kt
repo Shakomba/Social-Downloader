@@ -19,9 +19,9 @@ data class AppColors(
 
 val DarkColors = AppColors(
     background    = Color(0xFF000000),
-    surface       = Color(0xFF111111),
-    glassFill     = Color(0x0FFFFFFF), // 6% white
-    glassBorder   = Color(0x1AFFFFFF), // 10% white
+    surface       = Color(0xFF1E1E1E),   // lifted from 11 → 1E so button stands out
+    glassFill     = Color(0x1AFFFFFF),   // 10% white (was 6%)
+    glassBorder   = Color(0x33FFFFFF),   // 20% white (was 10%)
     accent        = Color(0xFFFFFFFF),
     onAccent      = Color(0xFF000000),
     textPrimary   = Color(0xFFFFFFFF),
