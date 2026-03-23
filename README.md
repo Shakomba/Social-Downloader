@@ -14,7 +14,12 @@ A clean, minimal Android app for downloading videos from Instagram, TikTok, and 
 
 ## Screenshots
 
-> Coming soon
+<p align="center">
+  <img src="screenshots/1.jpg" width="22%"/>
+  <img src="screenshots/2.jpg" width="22%"/>
+  <img src="screenshots/3.jpg" width="22%"/>
+  <img src="screenshots/4.jpg" width="22%"/>
+</p>
 
 ## Requirements
 
