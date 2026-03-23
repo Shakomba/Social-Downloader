@@ -1,6 +1,7 @@
 package com.socialdownloader.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.socialdownloader.downloader.AppDownloadManager
@@ -9,6 +10,7 @@ import com.socialdownloader.extractors.ExtractorFactory
 import com.socialdownloader.extractors.Platform
 import com.socialdownloader.extractors.VideoInfo
 import com.socialdownloader.utils.ClipboardUtils
+import com.socialdownloader.utils.SettingsPrefs
 import com.socialdownloader.utils.UrlUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,11 +42,12 @@ sealed class DownloadState {
 }
 
 data class DownloadUiState(
-    val urlInput        : String          = "",
-    val detectedPlatform: Platform?       = null,
-    val videoInfo       : VideoInfo?      = null,
-    val downloadState   : DownloadState   = DownloadState.Idle,
-    val recentDownloads : List<DownloadRecord> = emptyList()
+    val urlInput          : String          = "",
+    val detectedPlatform  : Platform?       = null,
+    val videoInfo         : VideoInfo?      = null,
+    val downloadState     : DownloadState   = DownloadState.Idle,
+    val recentDownloads   : List<DownloadRecord> = emptyList(),
+    val showSuccessBanner : Boolean         = false,
 )
 
 // ─── ViewModel ───────────────────────────────────────────────────────────────
@@ -153,41 +156,73 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         progressJob?.cancel()
         _uiState.update { it.copy(downloadState = DownloadState.Downloading(0)) }
 
-        val downloadId = downloadManager.startDownload(videoInfo)
+        // Resolve the destination: per-platform or global, or null → system Downloads folder
+        val app          = getApplication<Application>()
+        val destUriStr   = if (SettingsPrefs.useGlobalPath(app)) {
+            SettingsPrefs.getGlobalPath(app)
+        } else {
+            when (videoInfo.platform) {
+                Platform.INSTAGRAM -> SettingsPrefs.getInstagramPath(app)
+                Platform.FACEBOOK  -> SettingsPrefs.getFacebookPath(app)
+                Platform.TIKTOK    -> SettingsPrefs.getTikTokPath(app)
+            }
+        }
+        val destUri = destUriStr?.let { Uri.parse(it) }
 
-        progressJob = viewModelScope.launch {
-            while (isActive) {
-                delay(500)
-                when (val p = withContext(Dispatchers.IO) { downloadManager.queryProgress(downloadId) }) {
-                    is DownloadProgress.Running -> {
-                        _uiState.update { it.copy(downloadState = DownloadState.Downloading(p.percent)) }
-                    }
-                    is DownloadProgress.Success -> {
-                        val record = DownloadRecord(
-                            title        = videoInfo.title,
-                            platform     = videoInfo.platform,
-                            thumbnailUrl = videoInfo.thumbnailUrl
-                        )
-                        _uiState.update { state ->
-                            state.copy(
-                                downloadState   = DownloadState.Success,
-                                recentDownloads = (listOf(record) + state.recentDownloads).take(10)
-                            )
+        if (destUri != null) {
+            // Stream directly to the SAF folder chosen by the user
+            progressJob = viewModelScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        downloadManager.streamToSaf(videoInfo, destUri) { pct ->
+                            _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
                         }
-                        delay(2000)
-                        // Auto-reset so the user can paste another link
-                        _uiState.update { DownloadUiState(recentDownloads = it.recentDownloads) }
-                        break
                     }
-                    is DownloadProgress.Failed -> {
-                        _uiState.update {
-                            it.copy(downloadState = DownloadState.Error("Download failed — check your connection and try again"))
+                    finishDownload(videoInfo)
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(downloadState = DownloadState.Error(e.message ?: "Download failed"))
+                    }
+                }
+            }
+        } else {
+            // Use Android DownloadManager → default Downloads/SocialDownloader folder
+            val downloadId = downloadManager.startDownload(videoInfo)
+            progressJob = viewModelScope.launch {
+                while (isActive) {
+                    delay(500)
+                    when (val p = withContext(Dispatchers.IO) { downloadManager.queryProgress(downloadId) }) {
+                        is DownloadProgress.Running  ->
+                            _uiState.update { it.copy(downloadState = DownloadState.Downloading(p.percent)) }
+                        is DownloadProgress.Success  -> { finishDownload(videoInfo); break }
+                        is DownloadProgress.Failed   -> {
+                            _uiState.update {
+                                it.copy(downloadState = DownloadState.Error("Download failed — check your connection and try again"))
+                            }
+                            break
                         }
-                        break
+                        else -> { /* pending — keep polling */ }
                     }
-                    else -> { /* pending — keep polling */ }
                 }
             }
         }
+    }
+
+    private suspend fun finishDownload(videoInfo: VideoInfo) {
+        val record = DownloadRecord(
+            title        = videoInfo.title,
+            platform     = videoInfo.platform,
+            thumbnailUrl = videoInfo.thumbnailUrl
+        )
+        // Keep URL + video info; reset to Ready so the button is available again
+        _uiState.update { state ->
+            state.copy(
+                downloadState     = DownloadState.Ready(videoInfo),
+                showSuccessBanner = true,
+                recentDownloads   = (listOf(record) + state.recentDownloads).take(10)
+            )
+        }
+        delay(3000)
+        _uiState.update { it.copy(showSuccessBanner = false) }
     }
 }

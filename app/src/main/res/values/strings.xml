@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Socila Downloader</string>
+    <string name="app_name">Social Downloader</string>
     <string name="url_hint">Paste Instagram, TikTok or Facebook link…</string>
     <string name="btn_download">Download Video</string>
     <string name="btn_detecting">Detecting…</string>

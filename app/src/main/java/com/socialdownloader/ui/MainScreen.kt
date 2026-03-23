@@ -2,6 +2,8 @@ package com.socialdownloader.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -11,9 +13,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,17 +26,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,30 +52,59 @@ import com.socialdownloader.extractors.Platform
 import com.socialdownloader.ui.theme.LocalAppColors
 
 @Composable
-fun MainScreen(vm: DownloadViewModel = viewModel()) {
+fun MainScreen(
+    vm            : DownloadViewModel = viewModel(),
+    onOpenSettings: () -> Unit = {},
+) {
     val state        by vm.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
     val context      = LocalContext.current
     val c            = LocalAppColors.current
+    val haptic       = LocalHapticFeedback.current
+    val view         = LocalView.current
 
-    // Instagram login launcher — auto-retries extraction on success
+    // Instagram login launcher
     val igLoginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) vm.retryExtraction()
     }
 
-    // ── Clipboard: use window-focus change, not ON_RESUME ────────────────────
-    // Android 10+: clipboard.primaryClip returns null unless the window is focused.
-    // ON_RESUME fires before window focus is granted, so we must wait for focus.
-    val view = LocalView.current
+    // Clipboard + focus: window-focus approach required for Android 10+ (ON_RESUME is too early).
+    // Also clears keyboard/focus on every app open so the text field never auto-selects.
     DisposableEffect(view) {
         val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-            if (hasFocus) vm.checkClipboard()
+            if (hasFocus) {
+                focusManager.clearFocus()
+                vm.checkClipboard()
+            }
         }
         view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
-        if (view.hasWindowFocus()) vm.checkClipboard()
+        if (view.hasWindowFocus()) {
+            focusManager.clearFocus()
+            vm.checkClipboard()
+        }
         onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(listener) }
+    }
+
+    // Haptic: success banner appearing
+    LaunchedEffect(state.showSuccessBanner) {
+        if (state.showSuccessBanner) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            else
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    // Haptic: error
+    LaunchedEffect(state.downloadState) {
+        if (state.downloadState is DownloadState.Error) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            else
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
     }
 
     Box(
@@ -77,6 +115,52 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
+        // Settings gear — top-right corner
+        IconButton(
+            onClick  = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenSettings()
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+        ) {
+            Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = c.textMuted)
+        }
+
+        // ── Success banner ────────────────────────────────────────────────────
+        AnimatedVisibility(
+            visible  = state.showSuccessBanner,
+            enter    = slideInVertically(tween(300)) { -it } + fadeIn(tween(300)),
+            exit     = slideOutVertically(tween(250)) { -it } + fadeOut(tween(250)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 24.dp)
+                .padding(top = 56.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.success, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment     = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint               = Color.White,
+                    modifier           = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Video saved!",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White
+                )
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -90,7 +174,7 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
             val isError = state.downloadState is DownloadState.Error
             val borderColor by animateColorAsState(
                 targetValue   = if (isError) c.error.copy(alpha = 0.6f) else c.glassBorder,
-                animationSpec = tween(250),
+                animationSpec = tween(200),
                 label         = "border"
             )
 
@@ -110,7 +194,10 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
                 },
                 trailingIcon  = {
                     if (state.urlInput.isEmpty()) {
-                        IconButton(onClick = vm::checkClipboard) {
+                        IconButton(onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            vm.checkClipboard()
+                        }) {
                             Icon(
                                 Icons.Rounded.ContentPaste,
                                 contentDescription = "Paste",
@@ -118,7 +205,10 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
                             )
                         }
                     } else {
-                        IconButton(onClick = vm::onClearUrl) {
+                        IconButton(onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            vm.onClearUrl()
+                        }) {
                             Icon(
                                 Icons.Rounded.Close,
                                 contentDescription = "Clear",
@@ -163,7 +253,8 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
 
                 if (needsIgLogin) {
                     TextButton(
-                        onClick  = {
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             igLoginLauncher.launch(
                                 Intent(context, InstagramLoginActivity::class.java)
                             )
@@ -179,11 +270,11 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
                 }
             }
 
-            // ── Video preview (appears once detection succeeds) ───────────────
+            // ── Video preview (slides in when video is detected) ──────────────
             AnimatedVisibility(
                 visible = state.videoInfo != null,
-                enter   = fadeIn() + expandVertically(),
-                exit    = fadeOut() + shrinkVertically()
+                enter   = fadeIn(tween(200)) + expandVertically(tween(200)),
+                exit    = fadeOut(tween(150)) + shrinkVertically(tween(150))
             ) {
                 state.videoInfo?.let { info ->
                     Row(
@@ -237,14 +328,13 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
             // ── Download button ───────────────────────────────────────────────
             val isReady       = state.downloadState is DownloadState.Ready
             val isDownloading = state.downloadState is DownloadState.Downloading
-            val isSuccess     = state.downloadState is DownloadState.Success
             val isBusy        = state.downloadState is DownloadState.Extracting || isDownloading
 
-            val btnColor = when {
-                isSuccess -> c.success
-                isReady   -> c.accent
-                else      -> c.surface
-            }
+            val btnColor by animateColorAsState(
+                targetValue   = if (isReady) c.accent else c.surface,
+                animationSpec = tween(durationMillis = 250),
+                label         = "btnColor"
+            )
 
             val label = when (state.downloadState) {
                 is DownloadState.Extracting  -> "Detecting…"
@@ -252,9 +342,8 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
                     val p = (state.downloadState as DownloadState.Downloading).progress
                     if (p > 0) "$p%" else "Downloading…"
                 }
-                is DownloadState.Success     -> "Saved!"
-                is DownloadState.Error       -> "Try again"
-                else                         -> "Download"
+                is DownloadState.Error -> "Try again"
+                else                   -> "Download"
             }
 
             Box(
@@ -265,9 +354,19 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
                     .background(btnColor)
                     .then(
                         if (isReady || isError)
-                            Modifier.clickable {
-                                if (isError) vm.dismissError()
-                                else { focusManager.clearFocus(); vm.onDownloadClick() }
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication        = ripple(color = if (isReady) c.onAccent else c.textPrimary),
+                                onClickLabel      = if (isReady) "Download video" else "Dismiss",
+                            ) {
+                                if (isError) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.dismissError()
+                                } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    focusManager.clearFocus()
+                                    vm.onDownloadClick()
+                                }
                             }
                         else Modifier
                     ),
@@ -283,11 +382,7 @@ fun MainScreen(vm: DownloadViewModel = viewModel()) {
                     Text(
                         text  = label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = when {
-                            isSuccess -> Color.White
-                            isReady   -> c.onAccent
-                            else      -> c.textMuted
-                        }
+                        color = if (isReady) c.onAccent else c.textMuted
                     )
                 }
             }

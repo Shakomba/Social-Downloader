@@ -1,10 +1,18 @@
 <resources>
+    <!-- Splash theme: exits immediately on first frame via installSplashScreen() -->
+    <style name="Theme.SocialDownloader.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/bg_black</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.SocialDownloader</item>
+    </style>
+
     <!-- Base theme — Compose handles all theming, this just avoids flicker on launch -->
-    <style name="Theme.SocialDownloader" parent="android:Theme.Material">
+    <style name="Theme.SocialDownloader" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg_black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowNoTitle">true</item>
     </style>
 </resources>

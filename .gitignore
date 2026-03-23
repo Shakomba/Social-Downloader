@@ -21,6 +21,11 @@ gradle-app.setting
 # Local properties
 local.properties
 
+# Signing — NEVER commit keystore or passwords
+*.keystore
+*.jks
+keystore.properties
+
 # Build outputs
 *.apk
 *.aab
