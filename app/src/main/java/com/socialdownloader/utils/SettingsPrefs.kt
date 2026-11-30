@@ -40,4 +40,30 @@ object SettingsPrefs {
     fun getTikTokPath(ctx: Context): String? = prefs(ctx).getString("path_tiktok", null)
     fun setTikTokPath(ctx: Context, uri: String?) =
         prefs(ctx).edit().putString("path_tiktok", uri).apply()
+
+    fun getXPath(ctx: Context): String? = prefs(ctx).getString("path_x", null)
+    fun setXPath(ctx: Context, uri: String?) =
+        prefs(ctx).edit().putString("path_x", uri).apply()
+
+    fun getRedditPath(ctx: Context): String? = prefs(ctx).getString("path_reddit", null)
+    fun setRedditPath(ctx: Context, uri: String?) =
+        prefs(ctx).edit().putString("path_reddit", uri).apply()
+
+    fun isQuickShareMode(ctx: Context): Boolean =
+        prefs(ctx).getBoolean("quick_share_mode", false)
+
+    fun setQuickShareMode(ctx: Context, enabled: Boolean) =
+        prefs(ctx).edit().putBoolean("quick_share_mode", enabled).apply()
+
+    fun showAudioButton(ctx: Context): Boolean =
+        prefs(ctx).getBoolean("show_audio_button", true)
+
+    fun setShowAudioButton(ctx: Context, show: Boolean) =
+        prefs(ctx).edit().putBoolean("show_audio_button", show).apply()
+
+    fun showCopyCaptionButton(ctx: Context): Boolean =
+        prefs(ctx).getBoolean("show_copy_caption_button", true)
+
+    fun setShowCopyCaptionButton(ctx: Context, show: Boolean) =
+        prefs(ctx).edit().putBoolean("show_copy_caption_button", show).apply()
 }

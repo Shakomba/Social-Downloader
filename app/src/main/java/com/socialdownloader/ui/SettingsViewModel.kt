@@ -12,12 +12,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 data class SettingsState(
-    val theme        : String  = SettingsPrefs.THEME_SYSTEM,
-    val useGlobalPath: Boolean = true,
-    val globalPath   : String? = null,
-    val instagramPath: String? = null,
-    val facebookPath : String? = null,
-    val tiktokPath   : String? = null,
+    val theme                : String  = SettingsPrefs.THEME_SYSTEM,
+    val useGlobalPath        : Boolean = true,
+    val globalPath           : String? = null,
+    val instagramPath        : String? = null,
+    val facebookPath         : String? = null,
+    val tiktokPath           : String? = null,
+    val xPath                : String? = null,
+    val redditPath           : String? = null,
+    val quickShareMode       : Boolean = false,
+    val showAudioButton      : Boolean = true,
+    val showCopyCaptionButton: Boolean = true,
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -28,13 +33,33 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val state: StateFlow<SettingsState> = _state.asStateFlow()
 
     private fun load() = SettingsState(
-        theme         = SettingsPrefs.getTheme(ctx),
-        useGlobalPath = SettingsPrefs.useGlobalPath(ctx),
-        globalPath    = SettingsPrefs.getGlobalPath(ctx),
-        instagramPath = SettingsPrefs.getInstagramPath(ctx),
-        facebookPath  = SettingsPrefs.getFacebookPath(ctx),
-        tiktokPath    = SettingsPrefs.getTikTokPath(ctx),
+        theme                 = SettingsPrefs.getTheme(ctx),
+        useGlobalPath         = SettingsPrefs.useGlobalPath(ctx),
+        globalPath            = SettingsPrefs.getGlobalPath(ctx),
+        instagramPath         = SettingsPrefs.getInstagramPath(ctx),
+        facebookPath          = SettingsPrefs.getFacebookPath(ctx),
+        tiktokPath            = SettingsPrefs.getTikTokPath(ctx),
+        xPath                 = SettingsPrefs.getXPath(ctx),
+        redditPath            = SettingsPrefs.getRedditPath(ctx),
+        quickShareMode        = SettingsPrefs.isQuickShareMode(ctx),
+        showAudioButton       = SettingsPrefs.showAudioButton(ctx),
+        showCopyCaptionButton = SettingsPrefs.showCopyCaptionButton(ctx),
     )
+
+    fun setQuickShareMode(enabled: Boolean) {
+        SettingsPrefs.setQuickShareMode(ctx, enabled)
+        _state.update { it.copy(quickShareMode = enabled) }
+    }
+
+    fun setShowAudioButton(show: Boolean) {
+        SettingsPrefs.setShowAudioButton(ctx, show)
+        _state.update { it.copy(showAudioButton = show) }
+    }
+
+    fun setShowCopyCaptionButton(show: Boolean) {
+        SettingsPrefs.setShowCopyCaptionButton(ctx, show)
+        _state.update { it.copy(showCopyCaptionButton = show) }
+    }
 
     fun setTheme(theme: String) {
         SettingsPrefs.setTheme(ctx, theme)
@@ -60,6 +85,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             Platform.INSTAGRAM -> { SettingsPrefs.setInstagramPath(ctx, s); _state.update { it.copy(instagramPath = s) } }
             Platform.FACEBOOK  -> { SettingsPrefs.setFacebookPath(ctx, s);  _state.update { it.copy(facebookPath = s) } }
             Platform.TIKTOK    -> { SettingsPrefs.setTikTokPath(ctx, s);    _state.update { it.copy(tiktokPath = s) } }
+            Platform.X         -> { SettingsPrefs.setXPath(ctx, s);         _state.update { it.copy(xPath = s) } }
+            Platform.REDDIT    -> { SettingsPrefs.setRedditPath(ctx, s);    _state.update { it.copy(redditPath = s) } }
         }
     }
 

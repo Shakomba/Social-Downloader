@@ -11,6 +11,7 @@ import com.socialdownloader.utils.InstagramPrefs
 class InstagramLoginActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
+    private var loginCompleted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -18,10 +19,9 @@ class InstagramLoginActivity : ComponentActivity() {
         webView = WebView(this)
         setContentView(webView)
 
-        // Clear old cookies so we always get a fresh login
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -29,32 +29,46 @@ class InstagramLoginActivity : ComponentActivity() {
             // Mobile Chrome UA — Instagram shows its standard mobile login page
             userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) " +
-                "Chrome/120.0.0.0 Mobile Safari/537.36"
+                "Chrome/124.0.0.0 Mobile Safari/537.36"
         }
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
 
             override fun onPageFinished(view: WebView, url: String) {
-                // Once the user is redirected away from login/signup pages,
-                // they are logged in — grab the session cookies
-                if (url.contains("instagram.com") &&
-                    !url.contains("accounts/login") &&
-                    !url.contains("accounts/emailsignup") &&
-                    !url.contains("challenge")
-                ) {
-                    val cookies = CookieManager.getInstance()
-                        .getCookie("https://www.instagram.com") ?: return
-                    if (cookies.contains("sessionid")) {
-                        InstagramPrefs.saveCookies(this@InstagramLoginActivity, cookies)
-                        setResult(RESULT_OK)
-                        finish()
-                    }
-                }
+                checkSessionCookies(url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (url != null) checkSessionCookies(url)
             }
         }
 
-        webView.loadUrl("https://www.instagram.com/accounts/login/")
+        // Wait for old cookies to be cleared before loading the login page
+        cookieManager.removeAllCookies {
+            cookieManager.flush()
+            webView.loadUrl("https://www.instagram.com/accounts/login/")
+        }
+    }
+
+    private fun checkSessionCookies(url: String) {
+        if (loginCompleted) return
+        if (!url.contains("instagram.com") ||
+            url.contains("accounts/login") ||
+            url.contains("accounts/emailsignup") ||
+            url.contains("challenge")
+        ) return
+
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.flush()
+        val cookies = cookieManager.getCookie("https://www.instagram.com") ?: return
+        if (cookies.contains("sessionid")) {
+            loginCompleted = true
+            InstagramPrefs.saveCookies(this, cookies)
+            setResult(RESULT_OK)
+            finish()
+        }
     }
 
     @Deprecated("Deprecated in Java")

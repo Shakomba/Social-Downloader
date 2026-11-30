@@ -28,7 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,12 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.socialdownloader.extractors.Platform
 import com.socialdownloader.ui.theme.LocalAppColors
+import com.socialdownloader.utils.ShareUtils
 
 @Composable
 fun MainScreen(
     vm            : DownloadViewModel = viewModel(),
+    settings      : SettingsState = SettingsState(),
     onOpenSettings: () -> Unit = {},
 ) {
     val state        by vm.uiState.collectAsState()
@@ -68,6 +71,19 @@ fun MainScreen(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) vm.retryExtraction()
+    }
+
+    // Quick Share sheet launcher
+    val shareLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        vm.onShareCompleted()
+    }
+
+    LaunchedEffect(state.pendingShareFile) {
+        val file = state.pendingShareFile ?: return@LaunchedEffect
+        vm.onShareSheetLaunched(file)
+        shareLauncher.launch(ShareUtils.buildShareVideoIntent(context, file))
     }
 
     // Clipboard + focus: window-focus approach required for Android 10+ (ON_RESUME is too early).
@@ -154,7 +170,7 @@ fun MainScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Video saved!",
+                    state.successBannerText,
                     style = MaterialTheme.typography.labelLarge,
                     color = Color.White
                 )
@@ -196,7 +212,7 @@ fun MainScreen(
                     if (state.urlInput.isEmpty()) {
                         IconButton(onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            vm.checkClipboard()
+                            vm.checkClipboard(manual = true)
                         }) {
                             Icon(
                                 Icons.Rounded.ContentPaste,
@@ -237,8 +253,7 @@ fun MainScreen(
             // Error message + optional Instagram login button
             if (isError) {
                 val errorMsg     = (state.downloadState as DownloadState.Error).message
-                val needsIgLogin = errorMsg == "INSTAGRAM_LOGIN_REQUIRED" ||
-                    state.detectedPlatform == Platform.INSTAGRAM
+                val needsIgLogin = errorMsg == "INSTAGRAM_LOGIN_REQUIRED"
 
                 Text(
                     text     = if (errorMsg == "INSTAGRAM_LOGIN_REQUIRED")
@@ -336,6 +351,7 @@ fun MainScreen(
                 label         = "btnColor"
             )
 
+            val isQuickShare = settings.quickShareMode
             val label = when (state.downloadState) {
                 is DownloadState.Extracting  -> "Detecting…"
                 is DownloadState.Downloading -> {
@@ -343,7 +359,7 @@ fun MainScreen(
                     if (p > 0) "$p%" else "Downloading…"
                 }
                 is DownloadState.Error -> "Try again"
-                else                   -> "Download"
+                else                   -> if (isQuickShare) "Share" else "Download"
             }
 
             Box(
@@ -384,6 +400,97 @@ fun MainScreen(
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isReady) c.onAccent else c.textMuted
                     )
+                }
+            }
+
+            // ── Secondary action buttons (Audio MP3 + Copy Caption) ──────────
+            if (settings.showAudioButton || settings.showCopyCaptionButton) {
+                Row(
+                    modifier              = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (settings.showAudioButton) {
+                        val audioEnabled = isReady
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.glassFill)
+                                .border(1.dp, c.glassBorder, RoundedCornerShape(14.dp))
+                                .then(
+                                    if (audioEnabled)
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication        = ripple(color = c.textPrimary),
+                                            onClickLabel      = "Download audio as MP3",
+                                        ) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            focusManager.clearFocus()
+                                            vm.onDownloadAudioClick()
+                                        }
+                                    else Modifier
+                                ),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment     = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint               = if (audioEnabled) c.textPrimary else c.textMuted,
+                                modifier           = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text     = "Audio MP3",
+                                style    = MaterialTheme.typography.labelMedium,
+                                color    = if (audioEnabled) c.textPrimary else c.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (settings.showCopyCaptionButton) {
+                        val captionEnabled = state.videoInfo != null && !isBusy
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.glassFill)
+                                .border(1.dp, c.glassBorder, RoundedCornerShape(14.dp))
+                                .then(
+                                    if (captionEnabled)
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication        = ripple(color = c.textPrimary),
+                                            onClickLabel      = "Copy video caption",
+                                        ) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            vm.onCopyCaptionClick()
+                                        }
+                                    else Modifier
+                                ),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment     = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                tint               = if (captionEnabled) c.textPrimary else c.textMuted,
+                                modifier           = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text     = "Copy caption",
+                                style    = MaterialTheme.typography.labelMedium,
+                                color    = if (captionEnabled) c.textPrimary else c.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -15,6 +15,6 @@ object ClipboardUtils {
         if (clip.itemCount == 0) return null
 
         val text = clip.getItemAt(0).coerceToText(context).toString().trim()
-        return if (UrlUtils.isSupportedUrl(text)) text else null
+        return UrlUtils.extractSupportedUrl(text)
     }
 }

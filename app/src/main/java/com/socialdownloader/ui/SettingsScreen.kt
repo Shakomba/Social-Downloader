@@ -59,6 +59,12 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit) {
     val ttPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let { vm.setPlatformPath(Platform.TIKTOK, it) }
     }
+    val xPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { vm.setPlatformPath(Platform.X, it) }
+    }
+    val redditPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { vm.setPlatformPath(Platform.REDDIT, it) }
+    }
 
     Column(
         modifier = Modifier
@@ -114,6 +120,126 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit) {
                 ) {
                     Text("Theme", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
                     ThemeSegmented(state.theme, c, haptic) { vm.setTheme(it) }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // ── Mode ─────────────────────────────────────────────────────────
+            SectionLabel("MODE", c)
+
+            SettingsCard(c) {
+                Row(
+                    modifier              = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment     = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            "Quick share mode",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = c.textPrimary
+                        )
+                        Text(
+                            "Auto-download, open share menu, and delete video after sharing",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked         = state.quickShareMode,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            vm.setQuickShareMode(it)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor   = c.onAccent,
+                            checkedTrackColor   = c.accent,
+                            uncheckedThumbColor = c.textSecondary,
+                            uncheckedTrackColor = c.surface,
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // ── Buttons ──────────────────────────────────────────────────────
+            SectionLabel("BUTTONS", c)
+
+            SettingsCard(c) {
+                Column {
+                    Row(
+                        modifier              = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment     = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                            Text(
+                                "Audio (MP3) button",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = c.textPrimary
+                            )
+                            Text(
+                                "Show button to download audio only",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textSecondary
+                            )
+                        }
+                        Switch(
+                            checked         = state.showAudioButton,
+                            onCheckedChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                vm.setShowAudioButton(it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor   = c.onAccent,
+                                checkedTrackColor   = c.accent,
+                                uncheckedThumbColor = c.textSecondary,
+                                uncheckedTrackColor = c.surface,
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = c.glassBorder)
+
+                    Row(
+                        modifier              = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment     = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                            Text(
+                                "Copy caption button",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = c.textPrimary
+                            )
+                            Text(
+                                "Show button to copy the video caption",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textSecondary
+                            )
+                        }
+                        Switch(
+                            checked         = state.showCopyCaptionButton,
+                            onCheckedChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                vm.setShowCopyCaptionButton(it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor   = c.onAccent,
+                                checkedTrackColor   = c.accent,
+                                uncheckedThumbColor = c.textSecondary,
+                                uncheckedTrackColor = c.surface,
+                            )
+                        )
+                    }
                 }
             }
 
@@ -202,6 +328,22 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit) {
                                     c       = c,
                                     haptic  = haptic,
                                     onClick = { ttPicker.launch(state.tiktokPath?.let { Uri.parse(it) }) }
+                                )
+                                HorizontalDivider(color = c.glassBorder)
+                                FolderRow(
+                                    label   = "X",
+                                    uriStr  = state.xPath,
+                                    c       = c,
+                                    haptic  = haptic,
+                                    onClick = { xPicker.launch(state.xPath?.let { Uri.parse(it) }) }
+                                )
+                                HorizontalDivider(color = c.glassBorder)
+                                FolderRow(
+                                    label   = "Reddit",
+                                    uriStr  = state.redditPath,
+                                    c       = c,
+                                    haptic  = haptic,
+                                    onClick = { redditPicker.launch(state.redditPath?.let { Uri.parse(it) }) }
                                 )
                             }
                         }

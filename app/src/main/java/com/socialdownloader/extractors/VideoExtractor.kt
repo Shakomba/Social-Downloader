@@ -9,11 +9,16 @@ data class VideoInfo(
     val title: String,
     val thumbnailUrl: String?,
     val platform: Platform,
-    val duration: Int? = null  // seconds
+    val duration: Int? = null,  // seconds
+    val caption: String? = null,
+    val audioUrl: String? = null,
+    val hasSeparateAudio: Boolean = false
 )
 
 enum class Platform(val displayName: String) {
     INSTAGRAM("Instagram"),
     TIKTOK("TikTok"),
-    FACEBOOK("Facebook")
+    FACEBOOK("Facebook"),
+    X("X"),
+    REDDIT("Reddit")
 }

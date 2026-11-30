@@ -57,17 +57,23 @@ class TikTokExtractor(private val client: OkHttpClient) : VideoExtractor {
                 ?: video.optString("downloadAddr").takeIf { it.isNotEmpty() }
                 ?: return null
 
-            val title     = itemStruct.optString("desc", "TikTok Video").take(100)
+            val fullDesc  = itemStruct.optString("desc", "").trim()
+            val title     = fullDesc.take(100)
             val thumbnail = video.optString("cover").takeIf { it.isNotEmpty() }
                 ?: video.optString("dynamicCover")
             val duration  = video.optInt("duration", 0).takeIf { it > 0 }
+            val audioUrl  = itemStruct.optJSONObject("music")
+                ?.optString("playUrl")
+                ?.takeIf { it.isNotEmpty() }
 
             return VideoInfo(
                 videoUrl     = videoUrl,
                 title        = title.ifEmpty { "TikTok Video" },
                 thumbnailUrl = thumbnail,
                 platform     = Platform.TIKTOK,
-                duration     = duration
+                duration     = duration,
+                caption      = fullDesc.ifEmpty { null },
+                audioUrl     = audioUrl
             )
         } catch (_: Exception) {
             return null
@@ -97,12 +103,18 @@ class TikTokExtractor(private val client: OkHttpClient) : VideoExtractor {
                 ?: data.optString("wmplay").takeIf { it.isNotEmpty() }
                 ?: return null
 
+            val fullTitle = data.optString("title", "").trim()
+            val audioUrl  = data.optString("music").takeIf { it.isNotEmpty() }
+                ?: data.optJSONObject("music_info")?.optString("play")?.takeIf { it.isNotEmpty() }
+
             return VideoInfo(
                 videoUrl     = videoUrl,
-                title        = data.optString("title", "TikTok Video").take(100),
+                title        = fullTitle.take(100).ifEmpty { "TikTok Video" },
                 thumbnailUrl = data.optString("cover").takeIf { it.isNotEmpty() },
                 platform     = Platform.TIKTOK,
-                duration     = data.optInt("duration", 0).takeIf { it > 0 }
+                duration     = data.optInt("duration", 0).takeIf { it > 0 },
+                caption      = fullTitle.ifEmpty { null },
+                audioUrl     = audioUrl
             )
         } catch (_: Exception) {
             return null

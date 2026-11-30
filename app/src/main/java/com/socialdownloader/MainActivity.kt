@@ -30,6 +30,7 @@ import com.socialdownloader.ui.SettingsScreen
 import com.socialdownloader.ui.SettingsViewModel
 import com.socialdownloader.ui.theme.SocialDownloaderTheme
 import com.socialdownloader.utils.SettingsPrefs
+import com.socialdownloader.utils.ShareUtils
 
 class MainActivity : ComponentActivity() {
 
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        ShareUtils.cleanupTempDir(this)
         enableEdgeToEdge()
         requestNotificationPermission()
         setContent {
@@ -77,7 +79,10 @@ class MainActivity : ComponentActivity() {
                     ) { s ->
                         when (s) {
                             "settings" -> SettingsScreen(settingsVm) { screen = "main" }
-                            else       -> MainScreen(onOpenSettings = { screen = "settings" })
+                            else       -> MainScreen(
+                                settings       = settings,
+                                onOpenSettings = { screen = "settings" }
+                            )
                         }
                     }
                 }

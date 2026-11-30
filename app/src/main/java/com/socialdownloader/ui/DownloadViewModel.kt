@@ -1,7 +1,9 @@
 package com.socialdownloader.ui
 
 import android.app.Application
-import android.net.Uri
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.socialdownloader.downloader.AppDownloadManager
@@ -11,6 +13,7 @@ import com.socialdownloader.extractors.Platform
 import com.socialdownloader.extractors.VideoInfo
 import com.socialdownloader.utils.ClipboardUtils
 import com.socialdownloader.utils.SettingsPrefs
+import com.socialdownloader.utils.ShareUtils
 import com.socialdownloader.utils.UrlUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 // ─── Models ──────────────────────────────────────────────────────────────────
 
@@ -48,6 +52,8 @@ data class DownloadUiState(
     val downloadState     : DownloadState   = DownloadState.Idle,
     val recentDownloads   : List<DownloadRecord> = emptyList(),
     val showSuccessBanner : Boolean         = false,
+    val successBannerText : String          = "Video saved!",
+    val pendingShareFile  : File?           = null,
 )
 
 // ─── ViewModel ───────────────────────────────────────────────────────────────
@@ -60,8 +66,10 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     private val extractorFactory = ExtractorFactory(application)
     private val downloadManager  = AppDownloadManager(application)
 
-    private var extractionJob : Job? = null
-    private var progressJob   : Job? = null
+    private var extractionJob     : Job?    = null
+    private var progressJob       : Job?    = null
+    private var lastQuickSharedUrl: String? = null
+    private var activeShareFile   : File?   = null
 
     // ── Called on every keystroke / clipboard auto-paste ─────────────────────
     fun onUrlChanged(url: String) {
@@ -91,16 +99,71 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
      * Read the clipboard and paste its URL into the field.
      * Always called on resume — onUrlChanged handles the "same URL already extracted" case.
      */
-    fun checkClipboard() {
+    fun checkClipboard(manual: Boolean = false) {
         val url = ClipboardUtils.getSocialMediaUrl(getApplication()) ?: return
-        // Skip only if we're mid-download to avoid interrupting progress
-        if (_uiState.value.downloadState is DownloadState.Downloading) return
+        // Skip if we're mid-download or waiting on a share sheet to avoid interrupting
+        val state = _uiState.value
+        if (state.downloadState is DownloadState.Downloading || state.pendingShareFile != null) return
+        // In Quick Share Mode, don't auto-retrigger for the exact same URL we just shared
+        if (!manual && SettingsPrefs.isQuickShareMode(getApplication()) && url == lastQuickSharedUrl) return
+        if (manual) lastQuickSharedUrl = null
         onUrlChanged(url)
     }
 
     fun onDownloadClick() {
         val info = (_uiState.value.downloadState as? DownloadState.Ready)?.videoInfo ?: return
-        startDownload(info)
+        if (SettingsPrefs.isQuickShareMode(getApplication())) {
+            startQuickShareDownload(info, _uiState.value.urlInput)
+        } else {
+            startDownload(info)
+        }
+    }
+
+    fun onDownloadAudioClick() {
+        val info = (_uiState.value.downloadState as? DownloadState.Ready)?.videoInfo ?: return
+        progressJob?.cancel()
+        _uiState.update { it.copy(downloadState = DownloadState.Downloading(0)) }
+
+        progressJob = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    downloadManager.downloadAudioMp3(info) { pct ->
+                        _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
+                    }
+                }
+                finishDownload(info, bannerText = "Audio saved!")
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(downloadState = DownloadState.Error(e.message ?: "Audio download failed"))
+                }
+            }
+        }
+    }
+
+    fun onCopyCaptionClick() {
+        val info = _uiState.value.videoInfo ?: return
+        val caption = info.caption?.takeIf { it.isNotBlank() } ?: info.title
+        val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Video caption", caption))
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(showSuccessBanner = true, successBannerText = "Caption copied!")
+            }
+            delay(2500)
+            _uiState.update { it.copy(showSuccessBanner = false) }
+        }
+    }
+
+    fun onShareSheetLaunched(file: File) {
+        activeShareFile = file
+        _uiState.update { it.copy(pendingShareFile = null) }
+    }
+
+    fun onShareCompleted() {
+        activeShareFile?.let { file ->
+            ShareUtils.scheduleDelete(file)
+            activeShareFile = null
+        }
     }
 
     fun onClearUrl() {
@@ -124,13 +187,14 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     // ── Private helpers ──────────────────────────────────────────────────────
 
     private fun extractVideo(url: String) {
+        extractionJob?.cancel()
         _uiState.update { it.copy(downloadState = DownloadState.Extracting) }
 
-        viewModelScope.launch {
+        extractionJob = viewModelScope.launch {
             val extractor = extractorFactory.getExtractor(url)
             if (extractor == null) {
                 _uiState.update {
-                    it.copy(downloadState = DownloadState.Error("Unsupported URL — paste an Instagram, TikTok or Facebook video link"))
+                    it.copy(downloadState = DownloadState.Error("Unsupported URL — paste an Instagram, TikTok, Facebook, X or Reddit link"))
                 }
                 return@launch
             }
@@ -139,8 +203,13 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
             result.fold(
                 onSuccess = { info ->
-                    _uiState.update {
-                        it.copy(downloadState = DownloadState.Ready(info), videoInfo = info)
+                    if (SettingsPrefs.isQuickShareMode(getApplication())) {
+                        _uiState.update { it.copy(videoInfo = info) }
+                        startQuickShareDownload(info, url)
+                    } else {
+                        _uiState.update {
+                            it.copy(downloadState = DownloadState.Ready(info), videoInfo = info)
+                        }
                     }
                 },
                 onFailure = { err ->
@@ -152,24 +221,57 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun startQuickShareDownload(videoInfo: VideoInfo, sourceUrl: String) {
+        progressJob?.cancel()
+        _uiState.update { it.copy(downloadState = DownloadState.Downloading(0)) }
+
+        progressJob = viewModelScope.launch {
+            try {
+                val tempFile = withContext(Dispatchers.IO) {
+                    downloadManager.downloadToTempFile(videoInfo) { pct ->
+                        _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
+                    }
+                }
+                lastQuickSharedUrl = sourceUrl
+                _uiState.update {
+                    it.copy(
+                        downloadState    = DownloadState.Ready(videoInfo),
+                        videoInfo        = videoInfo,
+                        pendingShareFile = tempFile
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(downloadState = DownloadState.Error(e.message ?: "Download failed"))
+                }
+            }
+        }
+    }
+
     private fun startDownload(videoInfo: VideoInfo) {
         progressJob?.cancel()
         _uiState.update { it.copy(downloadState = DownloadState.Downloading(0)) }
 
         // Resolve the destination: per-platform or global, or null → system Downloads folder
-        val app          = getApplication<Application>()
-        val destUriStr   = if (SettingsPrefs.useGlobalPath(app)) {
-            SettingsPrefs.getGlobalPath(app)
-        } else {
-            when (videoInfo.platform) {
-                Platform.INSTAGRAM -> SettingsPrefs.getInstagramPath(app)
-                Platform.FACEBOOK  -> SettingsPrefs.getFacebookPath(app)
-                Platform.TIKTOK    -> SettingsPrefs.getTikTokPath(app)
-            }
-        }
-        val destUri = destUriStr?.let { Uri.parse(it) }
+        val destUri = downloadManager.resolveDestinationUri(videoInfo.platform)
 
-        if (destUri != null) {
+        if (videoInfo.hasSeparateAudio && videoInfo.audioUrl != null) {
+            // Mux separate video + audio streams (e.g. Reddit DASH) before saving
+            progressJob = viewModelScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        downloadManager.downloadMuxedVideo(videoInfo, destUri) { pct ->
+                            _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
+                        }
+                    }
+                    finishDownload(videoInfo)
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(downloadState = DownloadState.Error(e.message ?: "Download failed"))
+                    }
+                }
+            }
+        } else if (destUri != null) {
             // Stream directly to the SAF folder chosen by the user
             progressJob = viewModelScope.launch {
                 try {
@@ -208,7 +310,10 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun finishDownload(videoInfo: VideoInfo) {
+    private suspend fun finishDownload(
+        videoInfo : VideoInfo,
+        bannerText: String = "Video saved!"
+    ) {
         val record = DownloadRecord(
             title        = videoInfo.title,
             platform     = videoInfo.platform,
@@ -219,6 +324,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             state.copy(
                 downloadState     = DownloadState.Ready(videoInfo),
                 showSuccessBanner = true,
+                successBannerText = bannerText,
                 recentDownloads   = (listOf(record) + state.recentDownloads).take(10)
             )
         }

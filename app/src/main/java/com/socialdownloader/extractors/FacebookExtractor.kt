@@ -58,9 +58,16 @@ class FacebookExtractor(private val client: OkHttpClient) : VideoExtractor {
 
             val doc       = Jsoup.parse(body)
             val title     = doc.selectFirst("meta[property=og:title]")?.attr("content") ?: "Facebook Video"
+            val desc      = doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim()
             val thumbnail = doc.selectFirst("meta[property=og:image]")?.attr("content")
 
-            VideoInfo(videoUrl = videoUrl, title = title, thumbnailUrl = thumbnail, platform = Platform.FACEBOOK)
+            VideoInfo(
+                videoUrl     = videoUrl,
+                title        = title,
+                thumbnailUrl = thumbnail,
+                platform     = Platform.FACEBOOK,
+                caption      = desc?.ifBlank { null } ?: title.takeIf { it != "Facebook Video" }
+            )
         } catch (_: Exception) { null }
     }
 
@@ -83,9 +90,16 @@ class FacebookExtractor(private val client: OkHttpClient) : VideoExtractor {
 
             val doc       = Jsoup.parse(body)
             val title     = doc.selectFirst("meta[property=og:title]")?.attr("content") ?: "Facebook Video"
+            val desc      = doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim()
             val thumbnail = doc.selectFirst("meta[property=og:image]")?.attr("content")
 
-            VideoInfo(videoUrl = videoUrl, title = title, thumbnailUrl = thumbnail, platform = Platform.FACEBOOK)
+            VideoInfo(
+                videoUrl     = videoUrl,
+                title        = title,
+                thumbnailUrl = thumbnail,
+                platform     = Platform.FACEBOOK,
+                caption      = desc?.ifBlank { null } ?: title.takeIf { it != "Facebook Video" }
+            )
         } catch (_: Exception) { null }
     }
 
