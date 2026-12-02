@@ -45,10 +45,6 @@ object SettingsPrefs {
     fun setXPath(ctx: Context, uri: String?) =
         prefs(ctx).edit().putString("path_x", uri).apply()
 
-    fun getRedditPath(ctx: Context): String? = prefs(ctx).getString("path_reddit", null)
-    fun setRedditPath(ctx: Context, uri: String?) =
-        prefs(ctx).edit().putString("path_reddit", uri).apply()
-
     fun isQuickShareMode(ctx: Context): Boolean =
         prefs(ctx).getBoolean("quick_share_mode", false)
 

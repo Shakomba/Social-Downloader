@@ -62,9 +62,6 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit) {
     val xPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let { vm.setPlatformPath(Platform.X, it) }
     }
-    val redditPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let { vm.setPlatformPath(Platform.REDDIT, it) }
-    }
 
     Column(
         modifier = Modifier
@@ -336,14 +333,6 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit) {
                                     c       = c,
                                     haptic  = haptic,
                                     onClick = { xPicker.launch(state.xPath?.let { Uri.parse(it) }) }
-                                )
-                                HorizontalDivider(color = c.glassBorder)
-                                FolderRow(
-                                    label   = "Reddit",
-                                    uriStr  = state.redditPath,
-                                    c       = c,
-                                    haptic  = haptic,
-                                    onClick = { redditPicker.launch(state.redditPath?.let { Uri.parse(it) }) }
                                 )
                             }
                         }

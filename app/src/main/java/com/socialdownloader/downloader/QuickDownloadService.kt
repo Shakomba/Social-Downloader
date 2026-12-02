@@ -97,20 +97,7 @@ class QuickDownloadService : Service() {
         }
 
         val destUri = downloadManager.resolveDestinationUri(videoInfo.platform)
-        if (videoInfo.hasSeparateAudio && videoInfo.audioUrl != null) {
-            try {
-                var lastPct = -1
-                downloadManager.downloadMuxedVideo(videoInfo, destUri) { pct ->
-                    if (pct != lastPct && (pct % 5 == 0 || pct == 100)) {
-                        lastPct = pct
-                        updateNotification("Downloading ${videoInfo.title}", pct)
-                    }
-                }
-                showToast("Video saved!")
-            } catch (e: Exception) {
-                showToast(e.message ?: "Download failed")
-            }
-        } else if (destUri != null) {
+        if (destUri != null) {
             try {
                 var lastPct = -1
                 downloadManager.streamToSaf(videoInfo, destUri) { pct ->

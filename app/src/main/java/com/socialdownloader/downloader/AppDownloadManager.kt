@@ -16,10 +16,6 @@ import com.socialdownloader.utils.MediaUtils
 import com.socialdownloader.utils.SettingsPrefs
 import com.socialdownloader.utils.ShareUtils
 import com.socialdownloader.utils.UrlUtils
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import okhttp3.Request
 import java.io.BufferedOutputStream
 import java.io.File
@@ -49,57 +45,6 @@ class AppDownloadManager(private val context: Context) {
     }
 
     /**
-     * Download a video that has separate video & audio streams (e.g. Reddit DASH),
-     * mux them together into a single MP4, and save to either [destUri] (SAF) or
-     * Downloads/SocialDownloader/. Must be called from an IO coroutine.
-     */
-    suspend fun downloadMuxedVideo(
-        videoInfo : VideoInfo,
-        destUri   : Uri?,
-        onProgress: (Int) -> Unit,
-    ) {
-        val fileName = buildFilename(videoInfo, "mp4")
-        val workDir = File(context.cacheDir, "mux_work").apply { mkdirs() }
-        val tmpVideo = File(workDir, "v_${System.currentTimeMillis()}.mp4")
-        val tmpAudio = File(workDir, "a_${System.currentTimeMillis()}.mp4")
-        val tmpOut   = File(workDir, "out_${System.currentTimeMillis()}.mp4")
-
-        try {
-            val audioUrl = videoInfo.audioUrl
-            val finalFile = if (audioUrl != null) {
-                coroutineScope {
-                    val vJob = async(Dispatchers.IO) {
-                        downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct ->
-                            onProgress((pct * 0.85).toInt())
-                        }
-                    }
-                    val aJob = async(Dispatchers.IO) {
-                        downloadUrlToFile(audioUrl, tmpAudio) {}
-                    }
-                    awaitAll(vJob, aJob)
-                }
-                MediaUtils.muxVideoAndAudio(tmpVideo, tmpAudio, tmpOut)
-                onProgress(95)
-                tmpOut
-            } else {
-                downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct -> onProgress((pct * 0.90).toInt()) }
-                tmpVideo
-            }
-
-            if (destUri != null) {
-                copyFileToSaf(finalFile, destUri, fileName, "video/mp4")
-            } else {
-                copyFileToPublicDownloads(finalFile, fileName, "video/mp4")
-            }
-            onProgress(100)
-        } finally {
-            runCatching { tmpVideo.delete() }
-            runCatching { tmpAudio.delete() }
-            runCatching { tmpOut.delete() }
-        }
-    }
-
-    /**
      * Download only the audio of [videoInfo] as an MP3 file into either the user's
      * configured SAF folder or Downloads/SocialDownloader/. Must be called from an IO coroutine.
      */
@@ -114,14 +59,12 @@ class AppDownloadManager(private val context: Context) {
         val tmpAudio = File(workDir, "aud_${System.currentTimeMillis()}.mp3")
 
         try {
-            // TikTok provides a direct MP3 music URL; other platforms need audio track extraction
-            val directMp3Url = videoInfo.audioUrl?.takeIf { !videoInfo.hasSeparateAudio }
+            val directMp3Url = videoInfo.audioUrl
             val resultFile = if (directMp3Url != null) {
                 downloadUrlToFile(directMp3Url, tmpAudio) { pct -> onProgress((pct * 0.95).toInt()) }
                 tmpAudio
             } else {
-                val sourceUrl = videoInfo.audioUrl ?: videoInfo.videoUrl
-                downloadUrlToFile(sourceUrl, tmpSrc) { pct -> onProgress((pct * 0.80).toInt()) }
+                downloadUrlToFile(videoInfo.videoUrl, tmpSrc) { pct -> onProgress((pct * 0.80).toInt()) }
                 MediaUtils.extractAudioTrack(tmpSrc, tmpAudio)
                 onProgress(95)
                 tmpAudio
@@ -152,12 +95,11 @@ class AppDownloadManager(private val context: Context) {
         val tmpSrc  = File(workDir, "src_${System.currentTimeMillis()}.tmp")
 
         try {
-            val directMp3Url = videoInfo.audioUrl?.takeIf { !videoInfo.hasSeparateAudio }
+            val directMp3Url = videoInfo.audioUrl
             if (directMp3Url != null) {
                 downloadUrlToFile(directMp3Url, outFile, onProgress)
             } else {
-                val sourceUrl = videoInfo.audioUrl ?: videoInfo.videoUrl
-                downloadUrlToFile(sourceUrl, tmpSrc) { pct -> onProgress((pct * 0.85).toInt()) }
+                downloadUrlToFile(videoInfo.videoUrl, tmpSrc) { pct -> onProgress((pct * 0.85).toInt()) }
                 MediaUtils.extractAudioTrack(tmpSrc, outFile)
                 onProgress(100)
             }
@@ -180,14 +122,8 @@ class AppDownloadManager(private val context: Context) {
         treeUri   : Uri,
         onProgress: (Int) -> Unit,
     ) {
-        if (videoInfo.hasSeparateAudio && videoInfo.audioUrl != null) {
-            downloadMuxedVideo(videoInfo, treeUri, onProgress)
-            return
-        }
-
         val fileName = buildFilename(videoInfo, "mp4")
 
-        // Create the destination file inside the chosen tree
         val docId     = DocumentsContract.getTreeDocumentId(treeUri)
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
         val docUri    = DocumentsContract.createDocument(
@@ -207,25 +143,32 @@ class AppDownloadManager(private val context: Context) {
             val body  = response.body ?: throw Exception("Empty response body")
             val total = body.contentLength()
 
-            context.contentResolver.openOutputStream(docUri)?.use { out ->
-                body.byteStream().use { input ->
-                    val buf = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var downloaded = 0L
-                    var n: Int
-                    while (input.read(buf).also { n = it } != -1) {
-                        out.write(buf, 0, n)
-                        downloaded += n
-                        if (total > 0) onProgress(((downloaded * 100) / total).toInt())
+            context.contentResolver.openOutputStream(docUri)?.use { rawOut ->
+                BufferedOutputStream(rawOut, STREAM_BUFFER_SIZE).use { out ->
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(STREAM_BUFFER_SIZE)
+                        var downloaded = 0L
+                        var lastPct = -1
+                        var n: Int
+                        while (input.read(buf).also { n = it } != -1) {
+                            out.write(buf, 0, n)
+                            downloaded += n
+                            if (total > 0) {
+                                val pct = ((downloaded * 100) / total).toInt()
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(pct)
+                                }
+                            }
+                        }
                     }
                 }
             } ?: throw Exception("Cannot write to selected folder")
 
-            // Notify gallery/media store
             MediaScannerConnection.scanFile(
                 context, arrayOf(docUri.toString()), arrayOf("video/mp4"), null
             )
         } catch (e: Exception) {
-            // Clean up the empty file on failure
             runCatching { DocumentsContract.deleteDocument(context.contentResolver, docUri) }
             throw e
         }
@@ -244,7 +187,6 @@ class AppDownloadManager(private val context: Context) {
                 Platform.FACEBOOK  -> SettingsPrefs.getFacebookPath(context)
                 Platform.TIKTOK    -> SettingsPrefs.getTikTokPath(context)
                 Platform.X         -> SettingsPrefs.getXPath(context)
-                Platform.REDDIT    -> SettingsPrefs.getRedditPath(context)
             }
         }
         return uriStr?.let { Uri.parse(it) }
@@ -252,7 +194,6 @@ class AppDownloadManager(private val context: Context) {
 
     /**
      * Download the video to a temporary file inside cacheDir/quick_share for Quick Share Mode.
-     * Automatically muxes video+audio for platforms with separate streams (e.g. Reddit).
      * Reports download progress via [onProgress] (0–100). Must be called from an IO coroutine.
      */
     suspend fun downloadToTempFile(
@@ -260,34 +201,6 @@ class AppDownloadManager(private val context: Context) {
         onProgress: (Int) -> Unit,
     ): File {
         val outFile = File(ShareUtils.tempDir(context), buildFilename(videoInfo, "mp4"))
-        if (videoInfo.hasSeparateAudio && videoInfo.audioUrl != null) {
-            val workDir  = File(context.cacheDir, "mux_work").apply { mkdirs() }
-            val tmpVideo = File(workDir, "v_${System.currentTimeMillis()}.mp4")
-            val tmpAudio = File(workDir, "a_${System.currentTimeMillis()}.mp4")
-            try {
-                coroutineScope {
-                    val vJob = async(Dispatchers.IO) {
-                        downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct ->
-                            onProgress((pct * 0.90).toInt())
-                        }
-                    }
-                    val aJob = async(Dispatchers.IO) {
-                        downloadUrlToFile(videoInfo.audioUrl, tmpAudio) {}
-                    }
-                    awaitAll(vJob, aJob)
-                }
-                MediaUtils.muxVideoAndAudio(tmpVideo, tmpAudio, outFile)
-                onProgress(100)
-                return outFile
-            } catch (e: Exception) {
-                runCatching { if (outFile.exists()) outFile.delete() }
-                throw e
-            } finally {
-                runCatching { tmpVideo.delete() }
-                runCatching { tmpAudio.delete() }
-            }
-        }
-
         try {
             downloadUrlToFile(videoInfo.videoUrl, outFile, onProgress)
             return outFile

@@ -1,6 +1,6 @@
 # Social Downloader
 
-A clean, minimal Android app for downloading videos and audio from Instagram, TikTok, Facebook, X, and Reddit directly to your device.
+A clean, minimal Android app for downloading videos and audio from Instagram, TikTok, Facebook, and X directly to your device.
 
 ## Features
 
@@ -8,7 +8,6 @@ A clean, minimal Android app for downloading videos and audio from Instagram, Ti
 - **TikTok** — download videos without watermark, native MP3 audio, and full captions
 - **Facebook** — download videos from public posts and Reels
 - **X (Twitter)** — download videos from public posts
-- **Reddit** — download videos with audio automatically muxed (supports `reddit.com`, `/s/` share links, `redd.it`, and crossposts)
 - **Audio (MP3) download** — extract and save only the audio track of any supported video as `.mp3`
 - **Copy caption** — one-tap copy of the full video caption/description (especially handy for TikTok)
 - **Customizable buttons** — hide or show the **Audio MP3** and **Copy caption** buttons individually in Settings
@@ -51,7 +50,7 @@ A clean, minimal Android app for downloading videos and audio from Instagram, Ti
 - **OkHttp** — HTTP requests for video extraction and streaming
 - **Jsoup** — HTML parsing for metadata extraction
 - **Coil** — thumbnail loading
-- **Android MediaExtractor / MediaMuxer** — on-device Reddit video+audio muxing and audio-only extraction
+- **Android MediaExtractor / MediaMuxer** — on-device audio-only extraction
 - **Android DownloadManager & MediaStore** — default downloads (system notifications, background)
 - **SAF (Storage Access Framework)** — user-chosen custom download folders
 - **FileProvider** — secure temporary video sharing for Quick Share Mode

@@ -30,7 +30,6 @@ object UrlUtils {
                 || url.contains("fb.com", true)                                 -> Platform.FACEBOOK
         url.contains("x.com/", true) || url.contains("twitter.com/", true)
                 || url.contains("vxtwitter.com/", true) || url.contains("fxtwitter.com/", true) -> Platform.X
-        url.contains("reddit.com", true) || url.contains("redd.it", true)       -> Platform.REDDIT
         else                                                                    -> null
     }
 

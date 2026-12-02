@@ -14,7 +14,6 @@ class ExtractorFactory(private val app: Application) {
         Platform.TIKTOK    -> TikTokExtractor(client)
         Platform.FACEBOOK  -> FacebookExtractor(client)
         Platform.X         -> XExtractor(client)
-        Platform.REDDIT    -> RedditExtractor(client)
         null               -> null
     }
 }

@@ -215,7 +215,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             val extractor = extractorFactory.getExtractor(url)
             if (extractor == null) {
                 _uiState.update {
-                    it.copy(downloadState = DownloadState.Error("Unsupported URL — paste an Instagram, TikTok, Facebook, X or Reddit link"))
+                    it.copy(downloadState = DownloadState.Error("Unsupported URL — paste an Instagram, TikTok, Facebook or X link"))
                 }
                 return@launch
             }
@@ -270,23 +270,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         // Resolve the destination: per-platform or global, or null → system Downloads folder
         val destUri = downloadManager.resolveDestinationUri(videoInfo.platform)
 
-        if (videoInfo.hasSeparateAudio && videoInfo.audioUrl != null) {
-            // Mux separate video + audio streams (e.g. Reddit DASH) before saving
-            progressJob = viewModelScope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        downloadManager.downloadMuxedVideo(videoInfo, destUri) { pct ->
-                            _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
-                        }
-                    }
-                    finishDownload(videoInfo)
-                } catch (e: Exception) {
-                    _uiState.update {
-                        it.copy(downloadState = DownloadState.Error(e.message ?: "Download failed"))
-                    }
-                }
-            }
-        } else if (destUri != null) {
+        if (destUri != null) {
             // Stream directly to the SAF folder chosen by the user
             progressJob = viewModelScope.launch {
                 try {

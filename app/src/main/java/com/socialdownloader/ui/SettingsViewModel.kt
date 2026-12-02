@@ -19,7 +19,6 @@ data class SettingsState(
     val facebookPath         : String? = null,
     val tiktokPath           : String? = null,
     val xPath                : String? = null,
-    val redditPath           : String? = null,
     val quickShareMode       : Boolean = false,
     val showAudioButton      : Boolean = true,
     val showCopyCaptionButton: Boolean = true,
@@ -40,7 +39,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         facebookPath          = SettingsPrefs.getFacebookPath(ctx),
         tiktokPath            = SettingsPrefs.getTikTokPath(ctx),
         xPath                 = SettingsPrefs.getXPath(ctx),
-        redditPath            = SettingsPrefs.getRedditPath(ctx),
         quickShareMode        = SettingsPrefs.isQuickShareMode(ctx),
         showAudioButton       = SettingsPrefs.showAudioButton(ctx),
         showCopyCaptionButton = SettingsPrefs.showCopyCaptionButton(ctx),
@@ -86,7 +84,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             Platform.FACEBOOK  -> { SettingsPrefs.setFacebookPath(ctx, s);  _state.update { it.copy(facebookPath = s) } }
             Platform.TIKTOK    -> { SettingsPrefs.setTikTokPath(ctx, s);    _state.update { it.copy(tiktokPath = s) } }
             Platform.X         -> { SettingsPrefs.setXPath(ctx, s);         _state.update { it.copy(xPath = s) } }
-            Platform.REDDIT    -> { SettingsPrefs.setRedditPath(ctx, s);    _state.update { it.copy(redditPath = s) } }
         }
     }
 
