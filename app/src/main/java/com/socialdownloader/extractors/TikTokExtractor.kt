@@ -1,5 +1,6 @@
 package com.socialdownloader.extractors
 
+import com.socialdownloader.utils.HttpClients
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -9,18 +10,25 @@ import org.jsoup.Jsoup
 class TikTokExtractor(private val client: OkHttpClient) : VideoExtractor {
 
     override suspend fun extract(url: String): Result<VideoInfo> = runCatching {
-        val resolvedUrl = resolveShortUrl(url)
-
-        tryNextDataExtract(resolvedUrl)
-            ?: tryTikwmApi(resolvedUrl)
+        // tikwm API accepts vm/vt short URLs directly in ~300ms (no redirect + no HTML parse)
+        tryTikwmApi(url)
+            ?: tryNextDataExtract(resolveShortUrl(url))
             ?: throw Exception("Could not extract TikTok video — make sure the link is public")
     }
 
     private fun resolveShortUrl(url: String): String {
         if (!url.contains("vm.tiktok.com") && !url.contains("vt.tiktok.com")) return url
         return try {
-            val req = Request.Builder().url(url).addHeader("User-Agent", USER_AGENT).build()
-            client.newCall(req).execute().use { it.request.url.toString() }
+            var current = url
+            repeat(4) {
+                val req = Request.Builder().url(current).addHeader("User-Agent", USER_AGENT).build()
+                HttpClients.noRedirect.newCall(req).execute().use { resp ->
+                    val location = resp.header("Location")
+                    if (location.isNullOrBlank()) return current
+                    current = location
+                }
+            }
+            current
         } catch (_: Exception) {
             url
         }
@@ -84,7 +92,6 @@ class TikTokExtractor(private val client: OkHttpClient) : VideoExtractor {
         try {
             val body = FormBody.Builder()
                 .add("url", url)
-                .add("hd", "1")
                 .build()
 
             val request = Request.Builder()

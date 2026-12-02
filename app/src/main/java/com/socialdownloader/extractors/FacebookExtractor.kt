@@ -1,5 +1,6 @@
 package com.socialdownloader.extractors
 
+import com.socialdownloader.utils.HttpClients
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -18,24 +19,20 @@ class FacebookExtractor(private val client: OkHttpClient) : VideoExtractor {
             ?: throw Exception("Could not extract Facebook video — make sure the video is public")
     }
 
-    /** Follow one redirect to turn fb.watch / fb.com short URLs into full facebook.com URLs. */
+    /** Follow redirects to turn fb.watch / fb.com short URLs into full facebook.com URLs. */
     private fun resolveFbUrl(url: String): String {
         return try {
-            val noRedirect = client.newBuilder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
             var current = url
             repeat(5) {
                 val req = Request.Builder()
                     .url(current)
                     .addHeader("User-Agent", CHROME_UA)
                     .build()
-                val resp = noRedirect.newCall(req).execute()
-                val location = resp.header("Location")
-                resp.close()
-                if (location.isNullOrBlank()) return current
-                current = location
+                HttpClients.noRedirect.newCall(req).execute().use { resp ->
+                    val location = resp.header("Location")
+                    if (location.isNullOrBlank()) return current
+                    current = location
+                }
             }
             current
         } catch (_: Exception) { url }
@@ -56,10 +53,9 @@ class FacebookExtractor(private val client: OkHttpClient) : VideoExtractor {
             val body = client.newCall(request).execute().use { it.body?.string() } ?: return null
             val videoUrl = extractFromSource(body) ?: return null
 
-            val doc       = Jsoup.parse(body)
-            val title     = doc.selectFirst("meta[property=og:title]")?.attr("content") ?: "Facebook Video"
-            val desc      = doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim()
-            val thumbnail = doc.selectFirst("meta[property=og:image]")?.attr("content")
+            val title     = extractMeta(body, "og:title") ?: "Facebook Video"
+            val desc      = extractMeta(body, "og:description")?.trim()
+            val thumbnail = extractMeta(body, "og:image")
 
             VideoInfo(
                 videoUrl     = videoUrl,
@@ -135,6 +131,12 @@ class FacebookExtractor(private val client: OkHttpClient) : VideoExtractor {
         }
         return null
     }
+
+    private fun extractMeta(html: String, property: String): String? =
+        Regex("""<meta[^>]+property=["']${Regex.escape(property)}["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1)
+            ?.replace("&amp;", "&")
+            ?.replace("&quot;", "\"")
 
     private fun extractVideoTag(source: String): String? =
         Regex("""<(?:video|source)[^>]+src=["']([^"']+\.mp4[^"']*)["']""")

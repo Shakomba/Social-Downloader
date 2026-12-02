@@ -45,6 +45,11 @@ sealed class DownloadState {
     data class Error(val message: String)        : DownloadState()
 }
 
+data class PendingShare(
+    val file    : File,
+    val mimeType: String,
+)
+
 data class DownloadUiState(
     val urlInput          : String          = "",
     val detectedPlatform  : Platform?       = null,
@@ -53,7 +58,7 @@ data class DownloadUiState(
     val recentDownloads   : List<DownloadRecord> = emptyList(),
     val showSuccessBanner : Boolean         = false,
     val successBannerText : String          = "Video saved!",
-    val pendingShareFile  : File?           = null,
+    val pendingShare      : PendingShare?   = null,
 )
 
 // ─── ViewModel ───────────────────────────────────────────────────────────────
@@ -66,13 +71,12 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     private val extractorFactory = ExtractorFactory(application)
     private val downloadManager  = AppDownloadManager(application)
 
-    private var extractionJob     : Job?    = null
-    private var progressJob       : Job?    = null
-    private var lastQuickSharedUrl: String? = null
-    private var activeShareFile   : File?   = null
+    private var extractionJob   : Job?  = null
+    private var progressJob     : Job?  = null
+    private var activeShareFile : File? = null
 
     // ── Called on every keystroke / clipboard auto-paste ─────────────────────
-    fun onUrlChanged(url: String) {
+    fun onUrlChanged(url: String, immediate: Boolean = false) {
         val current = _uiState.value
         // If the URL hasn't changed and we already have extracted video info, don't re-extract
         if (url == current.urlInput && current.videoInfo != null) return
@@ -88,10 +92,14 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         }
         if (url.isBlank()) return
 
-        // Debounce 700 ms then auto-extract
-        extractionJob = viewModelScope.launch {
-            delay(700)
-            if (isActive) extractVideo(url)
+        if (immediate) {
+            extractVideo(url)
+        } else {
+            // Debounce 500 ms when typing manually
+            extractionJob = viewModelScope.launch {
+                delay(500)
+                if (isActive) extractVideo(url)
+            }
         }
     }
 
@@ -103,17 +111,14 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         val url = ClipboardUtils.getSocialMediaUrl(getApplication()) ?: return
         // Skip if we're mid-download or waiting on a share sheet to avoid interrupting
         val state = _uiState.value
-        if (state.downloadState is DownloadState.Downloading || state.pendingShareFile != null) return
-        // In Quick Share Mode, don't auto-retrigger for the exact same URL we just shared
-        if (!manual && SettingsPrefs.isQuickShareMode(getApplication()) && url == lastQuickSharedUrl) return
-        if (manual) lastQuickSharedUrl = null
-        onUrlChanged(url)
+        if (state.downloadState is DownloadState.Downloading || state.pendingShare != null) return
+        onUrlChanged(url, immediate = true)
     }
 
     fun onDownloadClick() {
         val info = (_uiState.value.downloadState as? DownloadState.Ready)?.videoInfo ?: return
         if (SettingsPrefs.isQuickShareMode(getApplication())) {
-            startQuickShareDownload(info, _uiState.value.urlInput)
+            startQuickShareDownload(info)
         } else {
             startDownload(info)
         }
@@ -124,14 +129,30 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         progressJob?.cancel()
         _uiState.update { it.copy(downloadState = DownloadState.Downloading(0)) }
 
+        val quickShare = SettingsPrefs.isQuickShareMode(getApplication())
         progressJob = viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    downloadManager.downloadAudioMp3(info) { pct ->
-                        _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
+                if (quickShare) {
+                    val tempAudio = withContext(Dispatchers.IO) {
+                        downloadManager.downloadAudioToTempFile(info) { pct ->
+                            _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
+                        }
                     }
+                    _uiState.update {
+                        it.copy(
+                            downloadState = DownloadState.Ready(info),
+                            videoInfo     = info,
+                            pendingShare  = PendingShare(tempAudio, "audio/mpeg")
+                        )
+                    }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        downloadManager.downloadAudioMp3(info) { pct ->
+                            _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
+                        }
+                    }
+                    finishDownload(info, bannerText = "Audio saved!")
                 }
-                finishDownload(info, bannerText = "Audio saved!")
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(downloadState = DownloadState.Error(e.message ?: "Audio download failed"))
@@ -156,7 +177,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
     fun onShareSheetLaunched(file: File) {
         activeShareFile = file
-        _uiState.update { it.copy(pendingShareFile = null) }
+        _uiState.update { it.copy(pendingShare = null) }
     }
 
     fun onShareCompleted() {
@@ -203,13 +224,8 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
             result.fold(
                 onSuccess = { info ->
-                    if (SettingsPrefs.isQuickShareMode(getApplication())) {
-                        _uiState.update { it.copy(videoInfo = info) }
-                        startQuickShareDownload(info, url)
-                    } else {
-                        _uiState.update {
-                            it.copy(downloadState = DownloadState.Ready(info), videoInfo = info)
-                        }
+                    _uiState.update {
+                        it.copy(downloadState = DownloadState.Ready(info), videoInfo = info)
                     }
                 },
                 onFailure = { err ->
@@ -221,7 +237,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun startQuickShareDownload(videoInfo: VideoInfo, sourceUrl: String) {
+    private fun startQuickShareDownload(videoInfo: VideoInfo) {
         progressJob?.cancel()
         _uiState.update { it.copy(downloadState = DownloadState.Downloading(0)) }
 
@@ -232,12 +248,11 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                         _uiState.update { it.copy(downloadState = DownloadState.Downloading(pct)) }
                     }
                 }
-                lastQuickSharedUrl = sourceUrl
                 _uiState.update {
                     it.copy(
-                        downloadState    = DownloadState.Ready(videoInfo),
-                        videoInfo        = videoInfo,
-                        pendingShareFile = tempFile
+                        downloadState = DownloadState.Ready(videoInfo),
+                        videoInfo     = videoInfo,
+                        pendingShare  = PendingShare(tempFile, "video/mp4")
                     )
                 }
             } catch (e: Exception) {

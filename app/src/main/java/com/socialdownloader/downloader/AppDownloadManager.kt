@@ -11,23 +11,24 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.socialdownloader.extractors.Platform
 import com.socialdownloader.extractors.VideoInfo
+import com.socialdownloader.utils.HttpClients
 import com.socialdownloader.utils.MediaUtils
 import com.socialdownloader.utils.SettingsPrefs
 import com.socialdownloader.utils.ShareUtils
 import com.socialdownloader.utils.UrlUtils
-import okhttp3.OkHttpClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import okhttp3.Request
+import java.io.BufferedOutputStream
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 class AppDownloadManager(private val context: Context) {
 
     private val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
 
-    private val streamClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
-        .build()
+    private val streamClient = HttpClients.stream
 
     /**
      * Enqueue via Android DownloadManager (default Downloads folder).
@@ -64,14 +65,24 @@ class AppDownloadManager(private val context: Context) {
         val tmpOut   = File(workDir, "out_${System.currentTimeMillis()}.mp4")
 
         try {
-            downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct -> onProgress((pct * 0.70).toInt()) }
             val audioUrl = videoInfo.audioUrl
             val finalFile = if (audioUrl != null) {
-                downloadUrlToFile(audioUrl, tmpAudio) { pct -> onProgress(70 + (pct * 0.20).toInt()) }
+                coroutineScope {
+                    val vJob = async(Dispatchers.IO) {
+                        downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct ->
+                            onProgress((pct * 0.85).toInt())
+                        }
+                    }
+                    val aJob = async(Dispatchers.IO) {
+                        downloadUrlToFile(audioUrl, tmpAudio) {}
+                    }
+                    awaitAll(vJob, aJob)
+                }
                 MediaUtils.muxVideoAndAudio(tmpVideo, tmpAudio, tmpOut)
                 onProgress(95)
                 tmpOut
             } else {
+                downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct -> onProgress((pct * 0.90).toInt()) }
                 tmpVideo
             }
 
@@ -125,6 +136,37 @@ class AppDownloadManager(private val context: Context) {
         } finally {
             runCatching { tmpSrc.delete() }
             runCatching { tmpAudio.delete() }
+        }
+    }
+
+    /**
+     * Download/extract only the audio of [videoInfo] into a temporary MP3 file inside
+     * cacheDir/quick_share for Quick Share Mode. Must be called from an IO coroutine.
+     */
+    suspend fun downloadAudioToTempFile(
+        videoInfo : VideoInfo,
+        onProgress: (Int) -> Unit,
+    ): File {
+        val outFile = File(ShareUtils.tempDir(context), buildFilename(videoInfo, "mp3"))
+        val workDir = File(context.cacheDir, "audio_work").apply { mkdirs() }
+        val tmpSrc  = File(workDir, "src_${System.currentTimeMillis()}.tmp")
+
+        try {
+            val directMp3Url = videoInfo.audioUrl?.takeIf { !videoInfo.hasSeparateAudio }
+            if (directMp3Url != null) {
+                downloadUrlToFile(directMp3Url, outFile, onProgress)
+            } else {
+                val sourceUrl = videoInfo.audioUrl ?: videoInfo.videoUrl
+                downloadUrlToFile(sourceUrl, tmpSrc) { pct -> onProgress((pct * 0.85).toInt()) }
+                MediaUtils.extractAudioTrack(tmpSrc, outFile)
+                onProgress(100)
+            }
+            return outFile
+        } catch (e: Exception) {
+            runCatching { if (outFile.exists()) outFile.delete() }
+            throw e
+        } finally {
+            runCatching { tmpSrc.delete() }
         }
     }
 
@@ -223,8 +265,17 @@ class AppDownloadManager(private val context: Context) {
             val tmpVideo = File(workDir, "v_${System.currentTimeMillis()}.mp4")
             val tmpAudio = File(workDir, "a_${System.currentTimeMillis()}.mp4")
             try {
-                downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct -> onProgress((pct * 0.70).toInt()) }
-                downloadUrlToFile(videoInfo.audioUrl, tmpAudio) { pct -> onProgress(70 + (pct * 0.25).toInt()) }
+                coroutineScope {
+                    val vJob = async(Dispatchers.IO) {
+                        downloadUrlToFile(videoInfo.videoUrl, tmpVideo) { pct ->
+                            onProgress((pct * 0.90).toInt())
+                        }
+                    }
+                    val aJob = async(Dispatchers.IO) {
+                        downloadUrlToFile(videoInfo.audioUrl, tmpAudio) {}
+                    }
+                    awaitAll(vJob, aJob)
+                }
                 MediaUtils.muxVideoAndAudio(tmpVideo, tmpAudio, outFile)
                 onProgress(100)
                 return outFile
@@ -283,15 +334,22 @@ class AppDownloadManager(private val context: Context) {
         val body  = response.body ?: throw Exception("Empty response body")
         val total = body.contentLength()
 
-        target.outputStream().use { out ->
+        BufferedOutputStream(target.outputStream(), STREAM_BUFFER_SIZE).use { out ->
             body.byteStream().use { input ->
-                val buf = ByteArray(DEFAULT_BUFFER_SIZE)
+                val buf = ByteArray(STREAM_BUFFER_SIZE)
                 var downloaded = 0L
+                var lastPct = -1
                 var n: Int
                 while (input.read(buf).also { n = it } != -1) {
                     out.write(buf, 0, n)
                     downloaded += n
-                    if (total > 0) onProgress(((downloaded * 100) / total).toInt())
+                    if (total > 0) {
+                        val pct = ((downloaded * 100) / total).toInt()
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            onProgress(pct)
+                        }
+                    }
                 }
             }
         }
@@ -363,6 +421,7 @@ class AppDownloadManager(private val context: Context) {
     }
 
     companion object {
+        private const val STREAM_BUFFER_SIZE = 65_536 // 64 KB
         private const val UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"

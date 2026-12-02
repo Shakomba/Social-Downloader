@@ -1,5 +1,10 @@
 package com.socialdownloader.extractors
 
+import com.socialdownloader.utils.HttpClients
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -79,16 +84,25 @@ class RedditExtractor(private val client: OkHttpClient) : VideoExtractor {
         )
     }
 
-    /** Resolve redd.it, v.redd.it, and /s/<shareId> links to the canonical /comments/ URL. */
+    /** Resolve redd.it, v.redd.it, and /s/<shareId> links via zero-body Location hops. */
     private fun resolveRedditUrl(url: String): String {
         val needsResolve = url.contains("redd.it", true) || url.contains("/s/", true)
         if (!needsResolve) return url
         return try {
-            val req = Request.Builder()
-                .url(url)
-                .addHeader("User-Agent", REDDIT_UA)
-                .build()
-            client.newCall(req).execute().use { it.request.url.toString() }
+            var current = url
+            repeat(5) {
+                val req = Request.Builder()
+                    .url(current)
+                    .addHeader("User-Agent", REDDIT_UA)
+                    .build()
+                HttpClients.noRedirect.newCall(req).execute().use { resp ->
+                    val location = resp.header("Location")
+                    if (location.isNullOrBlank()) return current
+                    current = if (location.startsWith("http")) location else "https://www.reddit.com$location"
+                    if (current.contains("/comments/", true)) return current
+                }
+            }
+            current
         } catch (_: Exception) {
             url
         }
@@ -119,9 +133,9 @@ class RedditExtractor(private val client: OkHttpClient) : VideoExtractor {
 
     /**
      * Reddit DASH videos store audio in a separate track alongside DASH_<res>.mp4.
-     * Probe the known audio filenames with HEAD requests and return the first that exists.
+     * Probe all known audio filenames in parallel (1 RTT instead of 4).
      */
-    private fun probeRedditAudioUrl(fallbackUrl: String): String? {
+    private suspend fun probeRedditAudioUrl(fallbackUrl: String): String? = coroutineScope {
         val base = fallbackUrl.substringBefore('?').substringBeforeLast('/')
         val candidates = listOf(
             "$base/DASH_AUDIO_128.mp4",
@@ -129,21 +143,22 @@ class RedditExtractor(private val client: OkHttpClient) : VideoExtractor {
             "$base/DASH_audio.mp4",
             "$base/audio"
         )
-        for (candidate in candidates) {
-            try {
-                val req = Request.Builder()
-                    .url(candidate)
-                    .head()
-                    .addHeader("User-Agent", REDDIT_UA)
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) return candidate
+        candidates.map { candidate ->
+            async(Dispatchers.IO) {
+                try {
+                    val req = Request.Builder()
+                        .url(candidate)
+                        .head()
+                        .addHeader("User-Agent", REDDIT_UA)
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) candidate else null
+                    }
+                } catch (_: Exception) {
+                    null
                 }
-            } catch (_: Exception) {
-                // try next candidate
             }
-        }
-        return null
+        }.awaitAll().firstOrNull { it != null }
     }
 
     companion object {

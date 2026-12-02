@@ -12,7 +12,7 @@ A clean, minimal Android app for downloading videos and audio from Instagram, Ti
 - **Audio (MP3) download** — extract and save only the audio track of any supported video as `.mp3`
 - **Copy caption** — one-tap copy of the full video caption/description (especially handy for TikTok)
 - **Customizable buttons** — hide or show the **Audio MP3** and **Copy caption** buttons individually in Settings
-- **Quick Share Mode** — optional mode in Settings that automatically captures your copied link on open, downloads the video, opens the Android Share Sheet, and deletes the temporary video automatically after sharing
+- **Quick Share Mode** — optional mode in Settings where tapping **Share** or **Share MP3** downloads to a temporary cache, opens the Android Share Sheet, and deletes the file automatically after sharing instead of saving it permanently
 - **Share to App (Headless)** — share any video directly from social media apps to Social Downloader without opening the app:
   - With **Quick Share Mode ON**: downloads in the background, opens the Share Sheet right over the current app, and deletes the temp file after sharing
   - With **Quick Share Mode OFF**: saves the video permanently in the background without asking for anything else

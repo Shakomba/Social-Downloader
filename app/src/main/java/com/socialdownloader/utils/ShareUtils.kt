@@ -19,21 +19,30 @@ object ShareUtils {
     fun tempDir(context: Context): File =
         File(context.cacheDir, TEMP_DIR_NAME).apply { mkdirs() }
 
-    /** Build a chooser Intent to share [file] via FileProvider. */
-    fun buildShareVideoIntent(context: Context, file: File): Intent {
+    /** Build a chooser Intent to share [file] via FileProvider with the given [mimeType]. */
+    fun buildShareIntent(
+        context     : Context,
+        file        : File,
+        mimeType    : String = "video/mp4",
+        chooserTitle: String = "Share video",
+    ): Intent {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             file
         )
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "video/mp4"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(sendIntent, "Share video")
+        return Intent.createChooser(sendIntent, chooserTitle)
     }
+
+    /** Build a chooser Intent to share a video [file] via FileProvider. */
+    fun buildShareVideoIntent(context: Context, file: File): Intent =
+        buildShareIntent(context, file, mimeType = "video/mp4", chooserTitle = "Share video")
 
     /**
      * Delete [file] after a short grace period so the receiving app has time to read

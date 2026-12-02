@@ -1,8 +1,13 @@
 package com.socialdownloader.extractors
 
 import android.app.Application
+import com.socialdownloader.utils.HttpClients
 import com.socialdownloader.utils.InstagramPrefs
 import com.socialdownloader.utils.UrlUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -11,6 +16,7 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.math.BigInteger
 import java.net.URLDecoder
+import java.util.concurrent.atomic.AtomicBoolean
 
 class InstagramExtractor(
     private val client: OkHttpClient,
@@ -32,12 +38,33 @@ class InstagramExtractor(
             ?: throw Exception("Could not read shortcode from this Instagram URL")
 
         val csrfToken = extractCookieValue(cookies, "csrftoken")
-        var sessionExpired = false
+        val sessionExpired = AtomicBoolean(false)
 
-        tryGraphQl(shortcode, cookies, csrfToken) { sessionExpired = true }
-            ?: tryWebApi(shortcode, cookies, csrfToken) { sessionExpired = true }
-            ?: tryPageHtml(resolvedUrl, shortcode, cookies) { sessionExpired = true }
-            ?: if (sessionExpired) {
+        // Race GraphQL and Web REST API in parallel — whichever succeeds first wins immediately
+        val fastResult = coroutineScope {
+            val graphQl = async(Dispatchers.IO) {
+                tryGraphQl(shortcode, cookies, csrfToken) { sessionExpired.set(true) }
+            }
+            val webApi = async(Dispatchers.IO) {
+                tryWebApi(shortcode, cookies, csrfToken) { sessionExpired.set(true) }
+            }
+
+            val first = select<Pair<VideoInfo?, Boolean>> {
+                graphQl.onAwait { it to true }
+                webApi.onAwait  { it to false }
+            }
+            val winner = if (first.first != null) {
+                if (first.second) webApi.cancel() else graphQl.cancel()
+                first.first
+            } else {
+                if (first.second) webApi.await() else graphQl.await()
+            }
+            winner
+        }
+
+        fastResult
+            ?: tryPageHtml(resolvedUrl, shortcode, cookies) { sessionExpired.set(true) }
+            ?: if (sessionExpired.get()) {
                 InstagramPrefs.clear(app)
                 throw Exception("INSTAGRAM_LOGIN_REQUIRED")
             } else {
@@ -47,12 +74,41 @@ class InstagramExtractor(
 
     /**
      * Follow redirects for Instagram share links (e.g. instagram.com/share/reel/...,
-     * instagram.com/share/p/..., instagr.am/...) and extract the canonical reel/post URL.
+     * instagram.com/share/p/..., instagr.am/...) using zero-body Location hops first.
      */
     private fun resolveInstagramUrl(url: String, cookies: String): String {
         return try {
+            // Fast path: follow HTTP 3xx Location headers without downloading HTML
+            var current = url
+            repeat(5) {
+                val req = Request.Builder()
+                    .url(current)
+                    .addHeader("User-Agent", CHROME_UA)
+                    .addHeader("Cookie", cookies)
+                    .build()
+                HttpClients.noRedirect.newCall(req).execute().use { resp ->
+                    val location = resp.header("Location")
+                    if (location.isNullOrBlank()) return@repeat
+                    val nextUrl = if (location.startsWith("http")) location else "https://www.instagram.com$location"
+                    if (UrlUtils.extractInstagramShortcode(nextUrl) != null) return nextUrl
+
+                    // Check ?next=%2Freel%2F<shortcode>%2F on login redirect
+                    val nextParam = nextUrl.substringAfter("next=", "")
+                        .substringBefore('&')
+                        .takeIf { it.isNotBlank() }
+                    if (nextParam != null) {
+                        val decoded = runCatching { URLDecoder.decode(nextParam, "UTF-8") }.getOrDefault(nextParam)
+                        val candidate = if (decoded.startsWith("http")) decoded else "https://www.instagram.com$decoded"
+                        if (UrlUtils.extractInstagramShortcode(candidate) != null) return candidate
+                    }
+                    current = nextUrl
+                }
+            }
+            if (UrlUtils.extractInstagramShortcode(current) != null) return current
+
+            // Slow fallback: GET page and inspect final URL / canonical / og:url
             val request = Request.Builder()
-                .url(url)
+                .url(current)
                 .addHeader("User-Agent", CHROME_UA)
                 .addHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .addHeader("Accept-Language", "en-US,en;q=0.9")
@@ -61,23 +117,15 @@ class InstagramExtractor(
 
             client.newCall(request).execute().use { resp ->
                 val finalUrl = resp.request.url.toString()
+                if (UrlUtils.extractInstagramShortcode(finalUrl) != null) return finalUrl
 
-                // 1. Direct redirect to /reel/<shortcode>/ or /p/<shortcode>/
-                if (UrlUtils.extractInstagramShortcode(finalUrl) != null) {
-                    return finalUrl
-                }
-
-                // 2. Redirected to /accounts/login/?next=%2Freel%2F<shortcode>%2F...
                 val nextParam = resp.request.url.queryParameter("next")
                 if (!nextParam.isNullOrBlank()) {
                     val decoded = runCatching { URLDecoder.decode(nextParam, "UTF-8") }.getOrDefault(nextParam)
                     val candidate = if (decoded.startsWith("http")) decoded else "https://www.instagram.com$decoded"
-                    if (UrlUtils.extractInstagramShortcode(candidate) != null) {
-                        return candidate
-                    }
+                    if (UrlUtils.extractInstagramShortcode(candidate) != null) return candidate
                 }
 
-                // 3. Fallback: inspect canonical / og:url meta tag in the HTML
                 val body = resp.body?.string() ?: return finalUrl
                 val doc = Jsoup.parse(body)
                 val canonical = doc.selectFirst("link[rel=canonical]")?.attr("href")

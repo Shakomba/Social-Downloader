@@ -80,10 +80,11 @@ fun MainScreen(
         vm.onShareCompleted()
     }
 
-    LaunchedEffect(state.pendingShareFile) {
-        val file = state.pendingShareFile ?: return@LaunchedEffect
-        vm.onShareSheetLaunched(file)
-        shareLauncher.launch(ShareUtils.buildShareVideoIntent(context, file))
+    LaunchedEffect(state.pendingShare) {
+        val pending = state.pendingShare ?: return@LaunchedEffect
+        vm.onShareSheetLaunched(pending.file)
+        val title = if (pending.mimeType.startsWith("audio")) "Share audio" else "Share video"
+        shareLauncher.launch(ShareUtils.buildShareIntent(context, pending.file, pending.mimeType, title))
     }
 
     // Clipboard + focus: window-focus approach required for Android 10+ (ON_RESUME is too early).
@@ -442,7 +443,7 @@ fun MainScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text     = "Audio MP3",
+                                text     = if (isQuickShare) "Share MP3" else "Audio MP3",
                                 style    = MaterialTheme.typography.labelMedium,
                                 color    = if (audioEnabled) c.textPrimary else c.textMuted,
                                 maxLines = 1,

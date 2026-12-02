@@ -143,7 +143,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit) {
                             color = c.textPrimary
                         )
                         Text(
-                            "Auto-download, open share menu, and delete video after sharing",
+                            "Share videos & MP3s without saving; deletes temp file after sharing",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textSecondary
                         )
